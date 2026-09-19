@@ -25,6 +25,7 @@ Steam uses a unique variant of BBCode with tags like `[h1]`, `[h2]`, `[h3]`, `[s
 | Tag | Description |
 |-----|-------------|
 | `[b]`, `[i]`, `[u]`, `[strike]` | Bold, italic, underline, strikethrough |
+| `[color=red]...[/color]` | Text color (named or `#hex`) |
 | `[h1]`, `[h2]`, `[h3]` | Steam-styled headings |
 | `[url=...]...[/url]` | Links (with or without explicit URL) |
 | `[list][*]...[/list]` | Unordered list |

@@ -12,6 +12,7 @@ This tool lets you preview [b]Steam-flavored BBCode[/b] in real time.
 
 [h2]Text Formatting[/h2]
 [b]Bold text[/b], [i]italic text[/i], [u]underlined text[/u], and [strike]strikethrough[/strike].
+Colors: [color=red]red[/color], [color=green]green[/color], [color=blue]blue[/color], or [color=#DB7900]whatever[/color].
 
 [h3]Links[/h3]
 [url=https://store.steampowered.com]Visit Steam Store[/url]
