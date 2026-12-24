@@ -12,19 +12,24 @@ const SteamBBCode = (() => {
       .replace(/'/g, '&#039;');
   }
 
+  // Finished pieces of HTML are swapped for \x00n\x00 markers until the end, so that
+  // later steps cannot change them. parse() removes \x00 from the input first.
+  function stash(blocks, html) {
+    blocks.push(html);
+    return `\x00${blocks.length - 1}\x00`;
+  }
+
+  function restore(html, blocks) {
+    return html.replace(/\x00(\d+)\x00/g, (_, i) => blocks[i]);
+  }
+
   // Extract [noparse] blocks before processing
   function extractNoparse(text) {
     const blocks = [];
     const replaced = text.replace(/\[noparse\]([\s\S]*?)\[\/noparse\]/gi, (_, content) => {
-      const id = `\x00NOPARSE_${blocks.length}\x00`;
-      blocks.push(escapeHtml(content));
-      return id;
+      return stash(blocks, escapeHtml(content));
     });
     return { text: replaced, blocks };
-  }
-
-  function restoreNoparse(html, blocks) {
-    return html.replace(/\x00NOPARSE_(\d+)\x00/g, (_, i) => blocks[i]);
   }
 
   // Only allow CSS named colors and hex values. Blocks attribute/style injection.
@@ -32,23 +37,50 @@ const SteamBBCode = (() => {
   const COLOR_NAME = /^[a-z]+$/i;
 
   function sanitizeColor(value) {
-    const trimmed = value.trim();
+    // Quotes are already escaped to &quot; at this point
+    const trimmed = value.trim().replace(/^&quot;([\s\S]*)&quot;$/, '$1').trim();
     if (COLOR_HEX.test(trimmed) || COLOR_NAME.test(trimmed)) {
       return trimmed;
     }
     return null;
   }
 
-  function sanitizeUrl(url) {
-    const trimmed = url.trim();
-    if (/^(https?:\/\/|\/\/)/i.test(trimmed)) {
-      return trimmed;
+  // [color=red]text[/color], [color=#DB7900]text[/color], nesting allowed.
+  // An invalid color keeps the text and drops the tag; an unpaired tag stays as text.
+  function parseColors(html) {
+    const out = [];
+    const open = [];
+    let last = 0;
+    for (const match of html.matchAll(/\[color=([^\[\]]*)\]|\[\/color\]/gi)) {
+      out.push(html.slice(last, match.index));
+      last = match.index + match[0].length;
+      if (match[1] !== undefined) {
+        open.push({ index: out.length, value: match[1] });
+        out.push(match[0]);
+      } else if (open.length > 0) {
+        const tag = open.pop();
+        const color = sanitizeColor(tag.value);
+        out[tag.index] = color ? `<span style="color:${color}">` : '';
+        out.push(color ? '</span>' : '');
+      } else {
+        out.push(match[0]);
+      }
     }
-    // Block javascript: and data: URIs
-    if (/^(javascript|data|vbscript):/i.test(trimmed)) {
+    out.push(html.slice(last));
+    return out.join('');
+  }
+
+  // Returns an address that is safe inside a quoted attribute. The value is escaped
+  // text, but earlier steps may already have put tags or markers into it.
+  function sanitizeUrl(value, blocks) {
+    const url = restore(value, blocks).replace(/<[^>]*>/g, '').trim();
+    // Browsers ignore control characters and spaces before the scheme, and line breaks
+    // and tabs inside it
+    const scheme = url.replace(/[\x00-\x20]/g, '');
+    if (/^(javascript|data|vbscript):/i.test(scheme)) {
       return '#';
     }
-    return trimmed;
+    return url;
   }
 
   function parseLists(html) {
@@ -93,7 +125,9 @@ const SteamBBCode = (() => {
     if (!bbcode) return '';
 
     // 1. Extract noparse blocks
-    const { text, blocks } = extractNoparse(bbcode);
+    const { text, blocks } = extractNoparse(bbcode.replace(/\x00/g, ''));
+    const link = (url) =>
+      stash(blocks, `<a href="${sanitizeUrl(url, blocks)}" target="_blank" rel="noopener noreferrer">`);
 
     // 2. HTML-escape everything (XSS protection)
     let html = escapeHtml(text);
@@ -117,30 +151,16 @@ const SteamBBCode = (() => {
     }
 
     // 4. Color tags
-    // [color=red]text[/color] / [color=#DB7900]text[/color]
-    html = html.replace(/\[color=([\s\S]*?)\]([\s\S]*?)\[\/color\]/gi, (_, value, content) => {
-      const color = sanitizeColor(value);
-      if (!color) return content;
-      return `<span style="color:${color}">${content}</span>`;
-    });
-    // [style color="red"]text[/style] (quotes are escaped to &quot;/&#039;)
-    html = html.replace(
-      /\[style\s+color=(?:&quot;|&#039;|")?\s*([^"'\s\]]+?)\s*(?:&quot;|&#039;|")?\s*\]([\s\S]*?)\[\/style\]/gi,
-      (_, value, content) => {
-        const color = sanitizeColor(value);
-        if (!color) return content;
-        return `<span style="color:${color}">${content}</span>`;
-      }
-    );
+    html = parseColors(html);
 
     // 5. URL tags
     // [url=http://...]text[/url]
     html = html.replace(/\[url=(&quot;|&#039;)?([\s\S]*?)\1?\]([\s\S]*?)\[\/url\]/gi, (_, _q, url, text) => {
-      return `<a href="${sanitizeUrl(url)}" target="_blank" rel="noopener noreferrer">${text}</a>`;
+      return `${link(url)}${text}</a>`;
     });
     // [url]http://...[/url]
     html = html.replace(/\[url\]([\s\S]*?)\[\/url\]/gi, (_, url) => {
-      return `<a href="${sanitizeUrl(url)}" target="_blank" rel="noopener noreferrer">${url}</a>`;
+      return `${link(url)}${url}</a>`;
     });
 
     // 6. Quote
@@ -158,8 +178,7 @@ const SteamBBCode = (() => {
 
     // 8. Image
     html = html.replace(/\[img\]([\s\S]*?)\[\/img\]/gi, (_, src) => {
-      const safeSrc = sanitizeUrl(src);
-      return `<img src="${safeSrc}" alt="user image" loading="lazy">`;
+      return stash(blocks, `<img src="${sanitizeUrl(src, blocks)}" alt="user image" loading="lazy">`);
     });
 
     // 9. Lists
@@ -171,8 +190,8 @@ const SteamBBCode = (() => {
     // 11. Convert newlines to <br> (but not inside pre/code)
     html = convertNewlines(html);
 
-    // 12. Restore noparse blocks
-    html = restoreNoparse(html, blocks);
+    // 12. Restore noparse blocks, links and images
+    html = restore(html, blocks);
 
     return html;
   }
