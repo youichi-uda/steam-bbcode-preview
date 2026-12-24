@@ -110,7 +110,11 @@ The secret is: [spoiler]Hover to reveal this hidden text![/spoiler]
       } else {
         const closeTag = tag.replace('[', '[/').replace(/=.*?\]/, ']');
         editor.value = before + tag + selected + closeTag + after;
-        if (selected) {
+        if (tag === '[color=]') {
+          // Ready to type the color, without replacing the selected text
+          const pos = start + tag.length - 1;
+          editor.setSelectionRange(pos, pos);
+        } else if (selected) {
           editor.setSelectionRange(start, start + tag.length + selected.length + closeTag.length);
         } else {
           const pos = start + tag.length;

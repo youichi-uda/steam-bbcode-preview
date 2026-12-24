@@ -284,6 +284,11 @@ body {
   user-select: none;
 }
 
+/* Colored text and links would otherwise show through */
+.preview-container .spoiler:not(:hover):not(.revealed) * {
+  color: transparent !important;
+}
+
 .preview-container .spoiler:hover,
 .preview-container .spoiler.revealed {
   color: var(--text-bright);
