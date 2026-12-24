@@ -32,11 +32,37 @@ const SteamBBCode = (() => {
   const COLOR_NAME = /^[a-z]+$/i;
 
   function sanitizeColor(value) {
-    const trimmed = value.trim();
+    // Quotes are already escaped to &quot; at this point
+    const trimmed = value.trim().replace(/^&quot;([\s\S]*)&quot;$/, '$1').trim();
     if (COLOR_HEX.test(trimmed) || COLOR_NAME.test(trimmed)) {
       return trimmed;
     }
     return null;
+  }
+
+  // [color=red]text[/color], [color=#DB7900]text[/color], nesting allowed.
+  // An invalid color keeps the text and drops the tag; an unpaired tag stays as text.
+  function parseColors(html) {
+    const out = [];
+    const open = [];
+    let last = 0;
+    for (const match of html.matchAll(/\[color=([^\[\]]*)\]|\[\/color\]/gi)) {
+      out.push(html.slice(last, match.index));
+      last = match.index + match[0].length;
+      if (match[1] !== undefined) {
+        open.push({ index: out.length, value: match[1] });
+        out.push(match[0]);
+      } else if (open.length > 0) {
+        const tag = open.pop();
+        const color = sanitizeColor(tag.value);
+        out[tag.index] = color ? `<span style="color:${color}">` : '';
+        out.push(color ? '</span>' : '');
+      } else {
+        out.push(match[0]);
+      }
+    }
+    out.push(html.slice(last));
+    return out.join('');
   }
 
   function sanitizeUrl(url) {
@@ -117,21 +143,7 @@ const SteamBBCode = (() => {
     }
 
     // 4. Color tags
-    // [color=red]text[/color] / [color=#DB7900]text[/color]
-    html = html.replace(/\[color=([\s\S]*?)\]([\s\S]*?)\[\/color\]/gi, (_, value, content) => {
-      const color = sanitizeColor(value);
-      if (!color) return content;
-      return `<span style="color:${color}">${content}</span>`;
-    });
-    // [style color="red"]text[/style] (quotes are escaped to &quot;/&#039;)
-    html = html.replace(
-      /\[style\s+color=(?:&quot;|&#039;|")?\s*([^"'\s\]]+?)\s*(?:&quot;|&#039;|")?\s*\]([\s\S]*?)\[\/style\]/gi,
-      (_, value, content) => {
-        const color = sanitizeColor(value);
-        if (!color) return content;
-        return `<span style="color:${color}">${content}</span>`;
-      }
-    );
+    html = parseColors(html);
 
     // 5. URL tags
     // [url=http://...]text[/url]
