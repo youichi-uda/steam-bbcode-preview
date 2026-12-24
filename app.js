@@ -5,6 +5,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const editor = document.getElementById('editor');
   const preview = document.getElementById('preview');
   const clearBtn = document.getElementById('clear-btn');
+  const colorNote = document.getElementById('color-note');
 
   // Sample BBCode to show on first load
   const sampleBBCode = `[h1]Welcome to Steam BBCode Preview[/h1]
@@ -12,7 +13,7 @@ This tool lets you preview [b]Steam-flavored BBCode[/b] in real time.
 
 [h2]Text Formatting[/h2]
 [b]Bold text[/b], [i]italic text[/i], [u]underlined text[/u], and [strike]strikethrough[/strike].
-Colors: [color=red]red[/color], [color=green]green[/color], [color=blue]blue[/color], or [color=#DB7900]whatever[/color].
+Colors (events and announcements only): [color=red]red[/color], [color=green]green[/color], [color=blue]blue[/color], or [color=#DB7900]whatever[/color].
 
 [h3]Links[/h3]
 [url=https://store.steampowered.com]Visit Steam Store[/url]
@@ -67,6 +68,7 @@ The secret is: [spoiler]Hover to reveal this hidden text![/spoiler]
 
   function updatePreview() {
     preview.innerHTML = SteamBBCode.parse(editor.value);
+    colorNote.hidden = !preview.querySelector('span[style^="color:"]');
     initSpoilers();
   }
 
